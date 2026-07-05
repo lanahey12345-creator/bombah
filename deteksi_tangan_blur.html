@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Deteksi Pose Tangan — Blur + Rangka</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #141b24;
+    --accent: #3ddc97;
+    --accent-2: #ff6b6b;
+    --text: #e6edf3;
+    --muted: #7d8b99;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    height: 100%;
+    overflow-x: hidden;
+  }
+
+  .wrap {
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 16px 16px 32px;
+  }
+
+  header {
+    text-align: center;
+    padding: 18px 0 10px;
+  }
+
+  header h1 {
+    font-size: 1.15rem;
+    margin: 0 0 4px;
+    letter-spacing: 0.02em;
+    font-weight: 700;
+  }
+
+  header p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+
+  .stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    border-radius: 18px;
+    overflow: hidden;
+    background: #000;
+    border: 1px solid #22303c;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+  }
+
+  video, canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  video {
+    transform: scaleX(-1); /* efek cermin */
+    filter: none;
+    transition: filter 0.25s ease;
+  }
+
+  video.blur-active {
+    filter: blur(14px) brightness(0.85);
+  }
+
+  canvas {
+    transform: scaleX(-1);
+    pointer-events: none;
+  }
+
+  .status {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 5;
+  }
+
+  .badge {
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    backdrop-filter: blur(6px);
+    background: rgba(0,0,0,0.45);
+    border: 1px solid rgba(255,255,255,0.08);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+
+  .badge.on .dot { background: var(--accent-2); box-shadow: 0 0 8px var(--accent-2); }
+  .badge.off .dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+  .controls {
+    margin-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  button {
+    appearance: none;
+    border: none;
+    border-radius: 12px;
+    padding: 13px 16px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--accent);
+    color: #06231a;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+  }
+
+  button:active { transform: scale(0.98); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .hint {
+    margin-top: 14px;
+    background: var(--panel);
+    border: 1px solid #22303c;
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 0.8rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  .hint b { color: var(--text); }
+
+  .loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    background: #000;
+    color: var(--muted);
+    font-size: 0.85rem;
+    z-index: 10;
+  }
+
+  .spinner {
+    width: 28px; height: 28px;
+    border: 3px solid #22303c;
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>Deteksi Pose Tangan ✋</h1>
+    <p>Blur otomatis + garis rangka tangan — langsung di browser</p>
+  </header>
+
+  <div class="stage" id="stage">
+    <video id="video" playsinline autoplay muted></video>
+    <canvas id="overlay"></canvas>
+    <div class="status">
+      <div class="badge off" id="badge">
+        <span class="dot"></span>
+        <span id="badgeText">Normal</span>
+      </div>
+    </div>
+    <div class="loading" id="loading">
+      <div class="spinner"></div>
+      <div>Memuat model tangan...</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="startBtn">Aktifkan Kamera</button>
+  </div>
+
+  <div class="hint">
+    <b>Cara pakai:</b> tekan "Aktifkan Kamera", izinkan akses kamera saat diminta.
+    Buka telapak tangan ke arah kamera (semua jari terentang) → layar akan blur otomatis
+    dan garis rangka tangan tetap terlihat di atasnya. Kepalkan tangan untuk kembali normal.
+  </div>
+</div>
+
+<!-- MediaPipe Hands via CDN -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('overlay');
+const ctx = canvas.getContext('2d');
+const badge = document.getElementById('badge');
+const badgeText = document.getElementById('badgeText');
+const startBtn = document.getElementById('startBtn');
+const loading = document.getElementById('loading');
+const stage = document.getElementById('stage');
+
+let camera = null;
+let handsModel = null;
+
+function resizeCanvas() {
+  const rect = stage.getBoundingClientRect();
+  canvas.width = rect.width;
+  canvas.height = rect.height;
+}
+window.addEventListener('resize', resizeCanvas);
+
+// Mengecek apakah tangan dalam posisi terbuka (semua jari terentang)
+function isHandOpen(landmarks) {
+  const tips = [8, 12, 16, 20];
+  const pips = [6, 10, 14, 18];
+  let extended = 0;
+
+  for (let i = 0; i < tips.length; i++) {
+    if (landmarks[tips[i]].y < landmarks[pips[i]].y) extended++;
+  }
+
+  const thumbExtended = Math.abs(landmarks[4].x - landmarks[2].x) > 0.07;
+  if (thumbExtended) extended++;
+
+  return extended >= 4;
+}
+
+function setBlurState(active) {
+  video.classList.toggle('blur-active', active);
+  badge.classList.toggle('on', active);
+  badge.classList.toggle('off', !active);
+  badgeText.textContent = active ? 'Tangan Terbuka — Blur Aktif' : 'Normal';
+}
+
+function onResults(results) {
+  resizeCanvas();
+  ctx.save();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  let handOpenDetected = false;
+
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    for (const landmarks of results.multiHandLandmarks) {
+      if (isHandOpen(landmarks)) handOpenDetected = true;
+
+      drawConnectors(ctx, landmarks, Hands.HAND_CONNECTIONS, {
+        color: handOpenDetected ? '#ff6b6b' : '#3ddc97',
+        lineWidth: 3
+      });
+      drawLandmarks(ctx, landmarks, {
+        color: '#ffffff',
+        fillColor: handOpenDetected ? '#ff6b6b' : '#3ddc97',
+        lineWidth: 1,
+        radius: 3
+      });
+    }
+  }
+
+  setBlurState(handOpenDetected);
+  ctx.restore();
+}
+
+async function startApp() {
+  startBtn.disabled = true;
+  startBtn.textContent = 'Memulai...';
+
+  handsModel = new Hands({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+  });
+
+  handsModel.setOptions({
+    maxNumHands: 2,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence: 0.6
+  });
+
+  handsModel.onResults(onResults);
+
+  camera = new Camera(video, {
+    onFrame: async () => {
+      await handsModel.send({ image: video });
+    },
+    width: 640,
+    height: 480
+  });
+
+  try {
+    await camera.start();
+    loading.style.display = 'none';
+    startBtn.style.display = 'none';
+    resizeCanvas();
+  } catch (err) {
+    loading.innerHTML = '<div style="color:#ff6b6b; padding:0 16px; text-align:center;">Gagal mengakses kamera.<br>Pastikan izin kamera diaktifkan.</div>';
+    startBtn.disabled = false;
+    startBtn.textContent = 'Coba Lagi';
+    console.error(err);
+  }
+}
+
+startBtn.addEventListener('click', startApp);
+</script>
+
+</body>
+</html>
